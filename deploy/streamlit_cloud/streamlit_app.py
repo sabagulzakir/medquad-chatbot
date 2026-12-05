@@ -40,6 +40,8 @@ def _secret(name: str) -> str:
             value = str(st.secrets.get(name, ""))
         except Exception:
             value = ""
+    # Tolerate stray spaces, newlines or extra quotes pasted into the secrets box
+    value = value.strip().strip('"').strip("'").strip()
     if value:
         os.environ[name] = value
     return value
