@@ -1,0 +1,28 @@
+# Virtual environments
+.venv/
+.venv314/
+venv/
+env/
+
+# Environment variables
+.env
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Data & Vector DB
+data/raw/
+data/processed/
+data/chroma_db/
+!data/sample/
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
+
+# Local wheel cache
+_wheels/

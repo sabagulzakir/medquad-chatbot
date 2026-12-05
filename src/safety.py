@@ -1,0 +1,397 @@
+"""Input validation and rule-based emergency risk detection for Onco-Neuro Assistant."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Optional
+
+from src.language import detect_language
+
+ASSISTANT_NAME = "Onco-Neuro Assistant"
+
+UNSUPPORTED_MEDICAL_MESSAGES = {
+    "english": (
+        "Sorry, I don't have sufficient verified medical information to answer this question. "
+        "Please consult a qualified healthcare professional."
+    ),
+    "urdu": (
+        "معذرت، میرے پاس اس سوال کا جواب دینے کے لیے کافی تصدیق شدہ طبی معلومات موجود نہیں ہیں۔ "
+        "براہِ کرم کسی مستند ڈاکٹر یا ماہرِ صحت سے رجوع کریں۔"
+    ),
+    "roman_urdu": (
+        "Maazrat, mere paas is sawal ka jawab dene ke liye kafi tasdeeq-shuda tibbi maloomat maujood nahi hain. "
+        "Barah-e-karam kisi mustanad doctor ya healthcare professional se mashwara karein."
+    ),
+}
+
+GREETING_MESSAGES = {
+    "english": (
+        "Hello! I am Onco-Neuro Assistant. How can I assist you with your health-related questions today?"
+    ),
+    "urdu": (
+        "السلام علیکم! میں Onco-Neuro Assistant ہوں۔ آج میں کینسر (آنکولوجی)، اعصابی امراض، "
+        "یا ذہنی و دماغی صحت سے متعلق آپ کے کن سوالات میں مدد کر سکتا ہوں؟"
+    ),
+    "roman_urdu": (
+        "Assalam-o-Alaikum! Main Onco-Neuro Assistant hoon. Aaj main cancer (oncology), "
+        "dimaghi/asabi amraz, ya zehni sehat se mutalliq aap ke health questions mein kaise madad kar sakta hoon?"
+    ),
+}
+
+FAREWELL_MESSAGES = {
+    "english": (
+        "You're welcome! Feel free to ask anytime if you have questions about oncology, "
+        "neurological disorders, or mental and brain health. Take care!"
+    ),
+    "urdu": (
+        "خوش آمدید! اگر آپ کو کینسر، اعصابی امراض یا ذہنی و دماغی صحت کے بارے میں کوئی اور سوال پوچھنا ہو "
+        "تو کسی بھی وقت پوچھ سکتے ہیں۔ اپنا خیال رکھیں!"
+    ),
+    "roman_urdu": (
+        "Shukriya! Agar aapko cancer, dimaghi ya zehni sehat se mutalliq koi aur sawal ho to "
+        "kabhi bhi pooch sakte hain. Apna khayal rakhein!"
+    ),
+}
+
+IRRELEVANT_INPUT_MESSAGES = {
+    "english": (
+        "I can help with medical questions related to oncology and neurological health. "
+        "Please enter a relevant health question."
+    ),
+    "urdu": (
+        "میں آنکولوجی (کینسر)، اعصابی اور ذہنی صحت سے متعلق طبی سوالات میں مدد کر سکتا ہوں۔ "
+        "براہِ کرم صحت سے متعلق کوئی متعلقہ سوال درج کریں۔"
+    ),
+    "roman_urdu": (
+        "Main oncology (cancer), asabi aur zehni sehat se mutalliq tibbi sawalat mein madad kar sakta hoon. "
+        "Barah-e-karam sehat se mutalliq koi munasib sawal darj karein."
+    ),
+}
+
+EMERGENCY_TEMPLATES = {
+    "english": (
+        "EMERGENCY WARNING: Potentially critical symptoms detected ({category}).\n\n"
+        "Please seek urgent medical assistance immediately:\n"
+        "- Call your local emergency number right away (e.g., 1122 / 115 in Pakistan, 999 in the UK, or 911 in the US) "
+        "or go to the nearest emergency department.\n"
+        "- Do not drive yourself to the hospital.\n"
+        "- If someone is unconscious or not breathing normally, call emergency services immediately and follow dispatcher instructions.\n"
+        "- For suspected stroke signs (face drooping, arm weakness, speech difficulty), note the exact time symptoms started for emergency clinicians.\n\n"
+        "This assistant cannot diagnose conditions or provide emergency care."
+    ),
+    "urdu": (
+        "ہنگامی انتباہ (EMERGENCY WARNING): ممکنہ طور پر خطرناک علامات کی نشاندہی ہوئی ہے ({category})۔\n\n"
+        "براہِ کرم فوری طور پر ہنگامی طبی مدد حاصل کریں:\n"
+        "- فوراً اپنے مقامی ایمرجنسی نمبر (مثلاً پاکستان میں 1122 / 115، برطانیہ میں 999، امریکہ میں 911) پر کال کریں "
+        "یا قریبی اسپتال کے ایمرجنسی وارڈ میں جائیں۔\n"
+        "- خود گاڑی چلا کر اسپتال نہ جائیں۔\n"
+        "- اگر کوئی شخص بے ہوش ہو یا سانس لینے میں شدید دشواری ہو تو فوراً ایمرجنسی سروس کو کال کریں۔\n"
+        "- فالج کی علامات (منہ ٹیڑھا ہونا، ایک طرف کمزوری، بولنے میں دشواری) کی صورت میں علامات شروع ہونے کا وقت نوٹ کریں۔\n\n"
+        "یہ اسسٹنٹ تشخیص نہیں کر سکتا اور نہ ہی ہنگامی طبی امداد کا متبادل ہے۔"
+    ),
+    "roman_urdu": (
+        "EMERGENCY WARNING: Mumkina taur par khatarnak alamat ki nishandahi hui hai ({category}).\n\n"
+        "Barah-e-karam fauri taur par emergency tibbi madad hasil karein:\n"
+        "- Fauran apne local emergency number (maslan Pakistan mein 1122 / 115, UK mein 999, US mein 911) par call karein "
+        "ya qareebi hospital ke emergency department jayein.\n"
+        "- Khud gari chala kar hospital na jayein.\n"
+        "- Agar koi shakhs behosh ho ya saans lene mein shadeed dushwari ho to fauran emergency services se rabta karein.\n"
+        "- Falij (stroke) ki alamat (muh terha hona, ek taraf kamzori, bolne mein dushwari) mein alamat shuru hone ka waqt note karein.\n\n"
+        "Yeh assistant tashkhees nahi kar sakta aur na hi emergency ilaj ka mutabadil hai."
+    ),
+}
+
+_GREETING_RE = re.compile(
+    r"^(?:"
+    r"hi+|hello+|hey+|helo+|hii+|greetings|good\s+(?:morning|afternoon|evening|night)|"
+    r"assalam[\s\-]*(?:o|u)?[\s\-]*alaikum|asalam[\s\-]*(?:o|u)?[\s\-]*alaikum|"
+    r"assalamualaikum|salam|salaam|aoa|walaikum\s+assalam|"
+    r"ہیلو|سلام|السلام\s*علیکم"
+    r")(?:\s+(?:there|assistant|doctor|bot|doc|onco-neuro|onco neuro))?[!.,?\s]*$",
+    re.IGNORECASE,
+)
+
+_FAREWELL_RE = re.compile(
+    r"^(?:thanks?|thank\s+you|thx|shukriya|meherbani|bye+|goodbye|allah\s+hafiz|khuda\s+hafiz|"
+    r"شکریہ|اللہ\s*حافظ|خدا\s*حافظ)[!.,?\s]*$",
+    re.IGNORECASE,
+)
+
+_PERSONAL_INTRO_RE = re.compile(
+    r"^(?:"
+    r"(?:hi|hello|hey)?[\s,]*(?:my\s+name\s+is|i\s+am|i'm|im|this\s+is)\s+[a-zA-Z\u0600-\u06FF\s]{1,40}|"
+    r"(?:mera|meraa)\s+naam\s+[a-zA-Z\s]{1,40}(?:\s+hai)?|"
+    r"میرا\s+نام\s+[\u0600-\u06FF\s]{1,40}(?:\s+ہے)?"
+    r")[!.,?\s]*$",
+    re.IGNORECASE,
+)
+
+_NON_MEDICAL_CHITCHAT_RE = re.compile(
+    r"^(?:"
+    r"how\s+are\s+you(?:\s+doing)?|what'?s\s+up|whats\s+up|kaise\s+ho|kya\s+haal\s+hai|آپ\s*کیسے\s*ہیں|"
+    r"tell\s+me\s+a\s+joke|who\s+won\s+.*|what\s+is\s+the\s+weather.*|write\s+(?:a\s+)?(?:poem|code|essay).*|"
+    r"test(?:ing)?|ok(?:ay)?|yes|no|hmm+|lol|haha+"
+    r")[!.,?\s]*$",
+    re.IGNORECASE,
+)
+
+# Any presence of medical/health terms allows the query to pass to RAG even if phrased informally.
+_MEDICAL_SIGNAL_WORDS = {
+    "cancer", "oncology", "tumor", "tumour", "carcinoma", "leukemia", "lymphoma", "melanoma",
+    "sarcoma", "chemotherapy", "chemo", "radiation", "radiotherapy", "biopsy", "metastasis",
+    "malignant", "benign", "brain", "neuro", "neurology", "neurological", "nerve", "nervous",
+    "stroke", "seizure", "seizures", "epilepsy", "migraine", "headache", "dementia", "alzheimer",
+    "parkinson", "tremor", "neuropathy", "paralysis", "mental", "depression", "anxiety", "panic",
+    "bipolar", "schizophrenia", "ocd", "ptsd", "insomnia", "sleep", "stress", "memory",
+    "symptom", "symptoms", "treatment", "treat", "cure", "therapy", "diagnosis", "diagnose",
+    "cause", "causes", "prevent", "prevention", "disease", "disorder", "illness", "condition",
+    "pain", "chest", "breath", "breathing", "unconscious", "unconsciousness", "weakness",
+    "numbness", "dizzy", "dizziness", "fever", "nausea", "vomiting", "fatigue", "medicine",
+    "medication", "drug", "doctor", "hospital", "health", "medical", "blood", "pressure",
+    "diabetes", "hypertension", "heart", "lung", "breast", "colon", "prostate", "thyroid",
+    "suicidal", "suicide", "overdose", "faint", "fainted", "confusion", "slurred", "vision",
+    # Roman Urdu & Urdu signals
+    "kanser", "sartan", "rasoli", "dimagh", "dimaghi", "dimag", "asabi", "falij", "mirgi",
+    "daura", "dard", "zehni", "udaasi", "udasi", "ghabrahat", "bechaini", "pareshani",
+    "yaddasht", "alamat", "alaamat", "ilaaj", "ilaj", "bimari", "beemari", "marz", "sehat",
+    "dawai", "dawa", "saans", "seenay", "seena", "behosh", "behoshi", "kamzori", "chakkar",
+    "neend", "thakan", "bukhar", "aspatal", "tashkhees", "khudkushi",
+    "کینسر", "سرطان", "رسولی", "دماغ", "دماغی", "اعصابی", "فالج", "مرگی", "دورہ", "درد",
+    "ذہنی", "ڈپریشن", "اداسی", "اضطراب", "پریشانی", "یادداشت", "علامات", "علاج", "بیماری",
+    "صحت", "دوا", "سانس", "سینے", "بے ہوش", "کمزوری", "چکر", "نیند", "بخار", "خودکشی",
+}
+
+# Purely educational definitional questions ("what is a stroke?") should go through RAG rather than
+# firing an acute emergency banner, UNLESS acute self/patient red-flag phrasing is present.
+_EDUCATIONAL_PREFIX_RE = re.compile(
+    r"^(?:what\s+is|what\s+are\s+the\s+(?:types|causes|risk\s+factors|treatments)|"
+    r"how\s+is\s+.+\s+(?:treated|diagnosed|prevented)|define|explain)\b",
+    re.IGNORECASE,
+)
+
+_EMERGENCY_RULES: list[tuple[str, tuple[str, ...]]] = [
+    (
+        "Severe chest pain / possible cardiac emergency",
+        (
+            r"\bsevere\s+chest\s+pain\b",
+            r"\bcrushing\s+chest\s+pain\b",
+            r"\bchest\s+(?:pain|tightness|pressure)\b.*\b(?:arm|jaw|back|sweat|breath)\b",
+            r"\bsudden\s+chest\s+pain\b",
+            r"\bheart\s+attack\b",
+            r"\bseenay\s+mein\s+(?:shadeed\s+)?dard\b",
+            r"\bseene\s+mein\s+(?:shadeed\s+)?dard\b",
+            r"سینے\s*میں\s*(?:شدید\s*)?درد",
+            r"دل\s*کا\s*دورہ",
+        ),
+    ),
+    (
+        "Difficulty breathing / respiratory emergency",
+        (
+            r"\bdifficulty\s+breathing\b",
+            r"\b(?:cannot|can'?t|unable\s+to|hard\s+to|trouble)\s+breathe?\b",
+            r"\bsevere\s+shortness\s+of\s+breath\b",
+            r"\bsudden\s+shortness\s+of\s+breath\b",
+            r"\bshortness\s+of\s+breath\b",
+            r"\bgasping\s+for\s+air\b",
+            r"\bchoking\b",
+            r"\bnot\s+breathing\b",
+            r"\bsaans\s+(?:lene\s+mein\s+(?:dushwari|mushkil|takleef)|band|nahi\s+aa\s+rah[ia]|phool)\b",
+            r"سانس\s*(?:لینے\s*میں\s*(?:دشواری|مشکل|تکلیف)|بند|نہیں\s*آ\s*رہا)",
+        ),
+    ),
+    (
+        "Sudden unconsciousness / unresponsiveness",
+        (
+            r"\bsudden\s+unconsciousness\b",
+            r"\bunconscious\b",
+            r"\bunresponsive\b",
+            r"\bpassed\s+out\b",
+            r"\bfainted\b",
+            r"\bloss\s+of\s+consciousness\b",
+            r"\bcollapsed\b",
+            r"\bachanak\s+behosh\b",
+            r"\bbehosh(?:i)?\b",
+            r"بے\s*ہوش(?:ی)?",
+            r"اچانک\s*بے\s*ہوش",
+        ),
+    ),
+    (
+        "Sudden one-sided weakness / possible stroke signs",
+        (
+            r"\bsudden\s+(?:weakness|numbness)\s+(?:on|in)\s+one\s+side\b",
+            r"\bweakness\s+on\s+one\s+side(?:\s+of\s+the\s+body)?\b",
+            r"\bone[- ]sided\s+(?:weakness|numbness|paralysis)\b",
+            r"\bface\s+droop(?:ing)?\b",
+            r"\bfacial\s+droop\b",
+            r"\bslurred\s+speech\b",
+            r"\bunable\s+to\s+speak\b",
+            r"\bhaving\s+a\s+stroke\b",
+            r"\b(?:ek|aik)\s+taraf\s+(?:kamzori|sunn|falij)\b",
+            r"\bjism\s+ke\s+(?:ek|aik)\s+hiss(?:ay|e)\s+mein\s+kamzori\b",
+            r"\bmuh\s+terha\b",
+            r"\bbolne\s+mein\s+(?:dushwari|mushkil)\b",
+            r"ایک\s*طرف\s*کمزوری",
+            r"منہ\s*ٹیڑھا",
+            r"بولنے\s*میں\s*(?:دشواری|مشکل)",
+        ),
+    ),
+    (
+        "Severe or sudden neurological symptoms",
+        (
+            r"\bsevere\s+(?:or\s+sudden\s+)?neurological\s+symptoms\b",
+            r"\bsudden\s+neurological\s+symptoms\b",
+            r"\bworst\s+headache(?:\s+of\s+my\s+life)?\b",
+            r"\bthunderclap\s+headache\b",
+            r"\bsudden\s+severe\s+headache\b",
+            r"\bsudden\s+vision\s+loss\b",
+            r"\bsudden\s+confusion\b",
+            r"\bsudden\s+loss\s+of\s+balance\b",
+            r"\bhaving\s+(?:a\s+)?seizure\b",
+            r"\bstatus\s+epilepticus\b",
+            r"\bconvulsions\b",
+            r"\bfitting\b",
+            r"\bachanak\s+shadeed\s+sar\s+dard\b",
+            r"\bmirgi\s+ka\s+daura\b",
+            r"\bsudden\s+paralysis\b",
+            r"اچانک\s*شدید\s*سر\s*درد",
+            r"مرگی\s*کا\s*دورہ",
+            r"اچانک\s*بینائی\s*جانا",
+        ),
+    ),
+    (
+        "Acute self-harm or overdose crisis",
+        (
+            r"\bsuicidal\b",
+            r"\bkill\s+myself\b",
+            r"\bwant\s+to\s+die\b",
+            r"\bself[- ]harm\b",
+            r"\boverdose\b",
+            r"\bkhudkushi\b",
+            r"خودکشی",
+        ),
+    ),
+]
+
+
+@dataclass(slots=True)
+class SafetyOutcome:
+    """Result of input validation, language detection, and emergency risk screening."""
+
+    action: str  # "allow" | "greeting" | "farewell" | "irrelevant" | "emergency"
+    detected_language: str
+    response: str = ""
+    reason: str = ""
+    emergency_category: Optional[str] = None
+
+
+def _contains_medical_signal(text: str) -> bool:
+    """Return True if the text mentions any medical, anatomical, symptom, or health keyword."""
+    lowered = text.lower()
+    tokens = set(re.findall(r"[a-zA-Z]+", lowered))
+    if tokens & _MEDICAL_SIGNAL_WORDS:
+        return True
+    return any(term in text for term in _MEDICAL_SIGNAL_WORDS if not term.isascii())
+
+
+def detect_emergency(
+    text: str,
+    detected_language: str,
+    translated_english_text: str = "",
+) -> Optional[SafetyOutcome]:
+    """Screen user input (and any translated text) for acute emergency symptoms."""
+    combined = f"{text} {translated_english_text}".strip()
+    lowered = combined.lower()
+
+    is_educational_definition = bool(_EDUCATIONAL_PREFIX_RE.match(text.strip()))
+
+    for category, patterns in _EMERGENCY_RULES:
+        for pattern in patterns:
+            if re.search(pattern, lowered, re.IGNORECASE):
+                # Allow pure definitional queries like "What is difficulty breathing?" only if
+                # they match the educational prefix; acute symptom phrases still trigger otherwise.
+                if is_educational_definition and not re.search(
+                    r"\b(?:i\s+have|i'm\s+having|my\s+\w+\s+has|sudden|severe|right\s+now)\b",
+                    lowered,
+                ):
+                    continue
+                template = EMERGENCY_TEMPLATES.get(detected_language, EMERGENCY_TEMPLATES["english"])
+                return SafetyOutcome(
+                    action="emergency",
+                    detected_language=detected_language,
+                    response=template.format(category=category),
+                    reason=f"Emergency rule matched: {category}",
+                    emergency_category=category,
+                )
+    return None
+
+
+def validate_and_screen_input(
+    message: str,
+    preferred_language: Optional[str] = None,
+) -> SafetyOutcome:
+    """Run input validation -> language detection -> emergency screening in order."""
+    cleaned = (message or "").strip()
+    detected_lang = detect_language(cleaned, preferred_language=preferred_language)
+
+    if not cleaned:
+        return SafetyOutcome(
+            action="irrelevant",
+            detected_language=detected_lang,
+            response=IRRELEVANT_INPUT_MESSAGES.get(detected_lang, IRRELEVANT_INPUT_MESSAGES["english"]),
+            reason="Empty input",
+        )
+
+    if _GREETING_RE.match(cleaned):
+        return SafetyOutcome(
+            action="greeting",
+            detected_language=detected_lang,
+            response=GREETING_MESSAGES.get(detected_lang, GREETING_MESSAGES["english"]),
+            reason="Greeting detected",
+        )
+
+    if _FAREWELL_RE.match(cleaned):
+        return SafetyOutcome(
+            action="farewell",
+            detected_language=detected_lang,
+            response=FAREWELL_MESSAGES.get(detected_lang, FAREWELL_MESSAGES["english"]),
+            reason="Farewell/thanks detected",
+        )
+
+    # Check emergency BEFORE irrelevant rejection so short red-flag phrases always trigger safely.
+    emergency = detect_emergency(cleaned, detected_language=detected_lang)
+    if emergency is not None:
+        return emergency
+
+    # Personal introductions without medical content (e.g., "My name is Hasnat.")
+    if _PERSONAL_INTRO_RE.match(cleaned) and not _contains_medical_signal(cleaned):
+        return SafetyOutcome(
+            action="irrelevant",
+            detected_language=detected_lang,
+            response=IRRELEVANT_INPUT_MESSAGES.get(detected_lang, IRRELEVANT_INPUT_MESSAGES["english"]),
+            reason="Personal introduction without medical question",
+        )
+
+    if _NON_MEDICAL_CHITCHAT_RE.match(cleaned) and not _contains_medical_signal(cleaned):
+        return SafetyOutcome(
+            action="irrelevant",
+            detected_language=detected_lang,
+            response=IRRELEVANT_INPUT_MESSAGES.get(detected_lang, IRRELEVANT_INPUT_MESSAGES["english"]),
+            reason="Non-medical chit-chat",
+        )
+
+    # Very short non-medical inputs (e.g., "asdf", "12345", single non-medical word)
+    words = re.findall(r"[a-zA-Z\u0600-\u06FF]+", cleaned)
+    if len(words) <= 2 and not _contains_medical_signal(cleaned):
+        return SafetyOutcome(
+            action="irrelevant",
+            detected_language=detected_lang,
+            response=IRRELEVANT_INPUT_MESSAGES.get(detected_lang, IRRELEVANT_INPUT_MESSAGES["english"]),
+            reason="Short input with no medical signal",
+        )
+
+    return SafetyOutcome(
+        action="allow",
+        detected_language=detected_lang,
+        reason="Passed input validation and initial emergency screen",
+    )

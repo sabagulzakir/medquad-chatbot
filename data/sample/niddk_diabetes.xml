@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Document id="0000001" source="NIDDK" url="https://www.niddk.nih.gov/health-information/diabetes/overview/what-is-diabetes">
+  <Focus>Type 2 Diabetes</Focus>
+  <FocusAnnotations>
+    <UMLS>
+      <CUIs>
+        <CUI>C0011860</CUI>
+      </CUIs>
+      <SemanticTypes>
+        <SemanticType>T047</SemanticType>
+      </SemanticTypes>
+      <SemanticGroup>Disorders</SemanticGroup>
+    </UMLS>
+  </FocusAnnotations>
+  <QAPairs>
+    <QAPair pid="1">
+      <Question qid="0000001-1" qtype="information">What is Type 2 Diabetes ?</Question>
+      <Answer>Type 2 diabetes is a condition in which blood glucose, also called blood sugar, is too high. In type 2 diabetes, the body does not make enough insulin or does not use insulin well, causing glucose to stay in the blood rather than entering cells for energy.</Answer>
+    </QAPair>
+    <QAPair pid="2">
+      <Question qid="0000001-2" qtype="symptoms">What are the symptoms of Type 2 Diabetes ?</Question>
+      <Answer>Common symptoms of type 2 diabetes include increased thirst, frequent urination, increased hunger, fatigue, blurred vision, numbness or tingling in the feet or hands, and sores that do not heal. Symptoms often develop slowly over several years.</Answer>
+    </QAPair>
+    <QAPair pid="3">
+      <Question qid="0000001-3" qtype="prevention">How can Type 2 Diabetes be prevented or delayed ?</Question>
+      <Answer>You can prevent or delay type 2 diabetes by losing a modest amount of weight if you have overweight, getting regular physical activity such as brisk walking for at least 30 minutes five days a week, and following a balanced reduced-calorie eating plan.</Answer>
+    </QAPair>
+  </QAPairs>
+</Document>

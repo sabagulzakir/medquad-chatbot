@@ -1,0 +1,93 @@
+"""Tests for bilingual language handling, safety guardrails, and trusted source extraction."""
+
+from __future__ import annotations
+
+from src.language import detect_language, prepare_retrieval_query
+from src.safety import detect_emergency, validate_and_screen_input
+from src.trusted_sources import TrustedSourceSpec, html_to_records
+
+
+def test_language_detection_english_urdu_and_roman_urdu():
+    assert detect_language("What are the symptoms of brain cancer?") == "english"
+    assert detect_language("What is the main symptom of migraine?") == "english"
+    assert detect_language("دماغی رسولی کی علامات کیا ہیں؟") == "urdu"
+    assert detect_language("Dimagh ke cancer ki alamat kya hain?") == "roman_urdu"
+    assert detect_language("Mera naam Hasnat hai.") == "roman_urdu"
+    assert detect_language("What is stroke?", preferred_language="urdu") == "urdu"
+
+
+def test_cross_lingual_retrieval_query_fallback():
+    urdu_terms = prepare_retrieval_query("دماغی رسولی اور مرگی کی علامات", "urdu")
+    assert "brain" in urdu_terms.lower()
+    assert "epilepsy" in urdu_terms.lower()
+
+    roman_terms = prepare_retrieval_query("Dimagh ke cancer ki alamat aur ilaaj", "roman_urdu")
+    assert "cancer" in roman_terms.lower()
+    assert "symptoms" in roman_terms.lower()
+    assert "treatment" in roman_terms.lower()
+
+
+def test_input_validation_greetings_and_irrelevant_inputs():
+    hello = validate_and_screen_input("Hello")
+    assert hello.action == "greeting"
+    assert "Onco-Neuro Assistant" in hello.response
+
+    salam = validate_and_screen_input("Assalam o Alaikum")
+    assert salam.action == "greeting"
+    assert salam.detected_language == "roman_urdu"
+
+    intro = validate_and_screen_input("My name is Hasnat.")
+    assert intro.action == "irrelevant"
+    assert (
+        intro.response
+        == "I can help with medical questions related to oncology and neurological health. Please enter a relevant health question."
+    )
+
+    medical = validate_and_screen_input("What are the early signs of breast cancer?")
+    assert medical.action == "allow"
+
+
+def test_emergency_detection_multilingual_and_non_blocking_educational():
+    for msg in [
+        "Severe chest pain",
+        "I am having difficulty breathing",
+        "Sudden unconsciousness",
+        "Sudden weakness on one side of the body",
+        "Sudden severe headache and confusion",
+        "Mujhe seenay mein shadeed dard aur saans lene mein dushwari ho rahi hai",
+        "اچانک بے ہوشی اور سینے میں شدید درد",
+    ]:
+        res = validate_and_screen_input(msg)
+        assert res.action == "emergency", f"Failed to flag emergency: {msg}"
+
+    # Pure educational question should proceed to RAG rather than trigger emergency block.
+    edu = detect_emergency("What is a stroke and how is it treated?", "english")
+    assert edu is None
+
+
+def test_trusted_source_html_extraction_and_chunking():
+    sample_html = """
+    <html><body>
+      <main>
+        <h1>Brain tumours</h1>
+        <p>A brain tumour is a growth of cells in the brain that multiplies in an abnormal way.</p>
+        <h2>Symptoms of a brain tumour</h2>
+        <p>Symptoms include persistent headaches, seizures, nausea, drowsiness, and vision problems.</p>
+        <h2>Treatment</h2>
+        <p>Treatment options include surgery, radiotherapy, and chemotherapy depending on tumour grade.</p>
+      </main>
+    </body></html>
+    """
+    spec = TrustedSourceSpec(
+        doc_id="nhs_brain_test",
+        source="NHS (National Health Service)",
+        title="NHS Health A-Z: Brain Tumours",
+        focus="Brain Tumors",
+        domain_group="Cancer & Oncology",
+        url="https://www.nhs.uk/conditions/brain-tumours/",
+    )
+    records = html_to_records(sample_html, spec, max_chunk_chars=300, overlap_chars=50)
+    assert len(records) >= 2
+    assert records[0].source == "NHS (National Health Service)"
+    assert records[0].url == "https://www.nhs.uk/conditions/brain-tumours/"
+    assert "NHS Health A-Z: Brain Tumours" in records[0].resolved_title()

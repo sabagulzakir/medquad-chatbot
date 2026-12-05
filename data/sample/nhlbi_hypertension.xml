@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Document id="0000002" source="NHLBI" url="https://www.nhlbi.nih.gov/health/high-blood-pressure">
+  <Focus>High Blood Pressure (Hypertension)</Focus>
+  <FocusAnnotations>
+    <UMLS>
+      <CUIs>
+        <CUI>C0020538</CUI>
+      </CUIs>
+      <SemanticTypes>
+        <SemanticType>T047</SemanticType>
+      </SemanticTypes>
+      <SemanticGroup>Disorders</SemanticGroup>
+    </UMLS>
+  </FocusAnnotations>
+  <QAPairs>
+    <QAPair pid="1">
+      <Question qid="0000002-1" qtype="information">What is high blood pressure ?</Question>
+      <Answer>High blood pressure, also called hypertension, occurs when the force of blood pushing against the walls of your arteries is consistently too high. Over time, untreated high blood pressure can damage blood vessels and lead to heart disease, stroke, or kidney disease.</Answer>
+    </QAPair>
+    <QAPair pid="2">
+      <Question qid="0000002-2" qtype="treatment">How is high blood pressure treated ?</Question>
+      <Answer>Treatment for high blood pressure combines heart-healthy lifestyle changes—such as reducing sodium intake, eating potassium-rich foods, exercising regularly, managing stress, and limiting alcohol—with blood pressure medications prescribed by a clinician when needed.</Answer>
+    </QAPair>
+  </QAPairs>
+</Document>
