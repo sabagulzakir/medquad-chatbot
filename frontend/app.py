@@ -18,6 +18,9 @@ LANGUAGE_OPTIONS = {
     "Roman Urdu": "roman_urdu",
 }
 
+DEFAULT_TOP_K = 5
+DEFAULT_RELEVANCE_THRESHOLD = 0.45
+
 SAMPLE_QUESTIONS = [
     "What are the common symptoms of brain tumors?",
     "What are the warning signs and treatment of stroke?",
@@ -177,35 +180,24 @@ def render_sources(sources: list[dict[str, Any]]) -> None:
     if not sources:
         return
 
-    with st.expander(f"View Verified Medical Sources ({len(sources)})", expanded=False):
+    with st.expander(f"Sources ({len(sources)})", expanded=False):
         for idx, src in enumerate(sources, start=1):
-            score_pct = int(round(float(src.get("similarity_score", 0.0)) * 100))
             org = html.escape(str(src.get("source") or "MedQuAD"))
-            title = html.escape(str(src.get("title") or src.get("focus") or "Medical Reference"))
-            focus = html.escape(str(src.get("focus") or "General Medicine"))
-            qtype = html.escape(str(src.get("qtype") or "general"))
-            question = html.escape(str(src.get("question") or ""))
-            answer = src.get("answer") or src.get("snippet") or ""
+            title = html.escape(str(src.get("title") or src.get("focus") or "Health information"))
             url = str(src.get("url") or "").strip()
+            link = f' · <a href="{html.escape(url)}" target="_blank">Read more</a>' if url else ""
 
             st.markdown(
                 f"""
                 <div class="source-card">
-                    <div class="source-meta">
-                        <span class="badge-score">Source {idx} • {score_pct}% match</span>
-                        <span class="badge-green">{org}</span>
-                        <span class="badge-green">{focus}</span>
-                        <span class="badge-green">{qtype}</span>
+                    <div><strong>{idx}. {title}</strong></div>
+                    <div class="source-meta" style="margin:0.3rem 0 0 0;">
+                        <span class="badge-green">{org}</span>{link}
                     </div>
-                    <div><strong>Document Title:</strong> {title}</div>
-                    <div><strong>Matched Topic/Question:</strong> {question}</div>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
-            st.write(answer)
-            if url:
-                st.markdown(f"[Official Source Reference ({src.get('source') or 'Link'})]({url})")
 
 
 def init_session_state() -> None:
@@ -226,57 +218,33 @@ def main() -> None:
     st.markdown(GREEN_THEME_CSS, unsafe_allow_html=True)
     init_session_state()
 
-    with st.sidebar:
-        st.header("🌿 Onco-Neuro Controls")
-        health = fetch_backend_health(BACKEND_URL)
-        if health:
-            st.success("Backend Connected")
-            col1, col2 = st.columns(2)
-            col1.metric("Indexed Docs", health.get("indexed_documents", 0))
-            col2.metric(
-                "LLM Key",
-                "Ready" if health.get("claude_configured") else "Missing",
-            )
-            st.caption(f"Embedder: `{health.get('embedding_model')}`")
-            st.caption(f"LLM: `{health.get('claude_model')}`")
-            if health.get("indexed_documents", 0) == 0:
-                st.warning("ChromaDB is empty. Run ingestion scripts first.")
-        else:
-            st.error(f"Backend unreachable at `{BACKEND_URL}`")
-            st.caption("Start FastAPI with: `uvicorn src.api:app --reload`")
+    # Retrieval settings stay fixed; they are tuning knobs, not something visitors need to see
+    top_k = DEFAULT_TOP_K
+    relevance_threshold = DEFAULT_RELEVANCE_THRESHOLD
+    qtype_filter = None
 
-        st.divider()
+    with st.sidebar:
+        st.markdown("### Onco-Neuro Assistant")
+        st.caption("Health information on cancer, the brain and nerves, and mental health.")
+
+        if fetch_backend_health(BACKEND_URL) is None:
+            st.warning("The assistant is starting up. Please wait a minute and refresh the page.")
+
         selected_lang_label = st.selectbox(
-            "Language Preference",
+            "Reply language",
             options=list(LANGUAGE_OPTIONS.keys()),
             index=0,
-            help="Auto-detects English, Urdu (اردو), or Roman Urdu, or forces your chosen reply language.",
+            help="Leave it on auto-detect and we will reply in the language you write in.",
         )
         selected_language = LANGUAGE_OPTIONS[selected_lang_label]
 
-        top_k = st.slider("Top-K Retrieved Sources", min_value=1, max_value=10, value=5, step=1)
-        relevance_threshold = st.slider(
-            "Relevance Threshold",
-            min_value=0.0,
-            max_value=0.95,
-            value=0.45,
-            step=0.05,
-            help="Minimum cosine similarity required for a medical passage to be used.",
-        )
-        qtype_filter = st.selectbox(
-            "Question Type Filter",
-            options=["All", "information", "symptoms", "treatment", "prevention", "causes", "diagnosis"],
-            index=0,
-        )
-
-        st.divider()
-        st.subheader("Sample Questions")
+        st.markdown("**Try asking**")
         for sample in SAMPLE_QUESTIONS:
             if st.button(sample, use_container_width=True):
                 st.session_state.pending_prompt = sample
 
-        st.divider()
-        if st.button("🗑️ Clear Conversation", use_container_width=True):
+        st.write("")
+        if st.button("Start a new chat", use_container_width=True):
             st.session_state.messages = []
             st.session_state.pending_prompt = None
             st.rerun()
@@ -284,30 +252,25 @@ def main() -> None:
     st.markdown(
         """
         <div class="med-hero">
-            <h1>🌿 Onco-Neuro Assistant</h1>
-            <p>Bilingual (English, Urdu & Roman Urdu) evidence-based assistant for Cancer & Oncology, Neurological Disorders, and Mental & Brain Health — grounded in WHO, NHS, MedlinePlus, and NIH MedQuAD.</p>
+            <h1>Onco-Neuro Assistant</h1>
+            <p>Ask about cancer, brain and nerve conditions, or mental health. You can write in English, Urdu or Roman Urdu.</p>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
     if not st.session_state.messages:
-        st.info(
-            "Ask a question in English, Urdu (اردو), or Roman Urdu about oncology, neurological disorders, "
-            "or mental & brain health, or select a sample question from the sidebar."
-        )
+        st.info("Type your question below, or pick one from the list on the left to get started.")
 
     for msg in st.session_state.messages:
-        avatar = "🧑‍⚕️" if msg["role"] == "user" else "🌿"
+        avatar = "🙂" if msg["role"] == "user" else "🌿"
         with st.chat_message(msg["role"], avatar=avatar):
             if msg["role"] == "assistant":
                 render_assistant_message(msg)
             else:
                 st.markdown(msg["content"])
 
-    user_input = st.chat_input(
-        "Ask in English, Urdu, or Roman Urdu (e.g., What are the symptoms of brain tumors?)"
-    )
+    user_input = st.chat_input("Type your question here...")
     prompt = user_input or st.session_state.pending_prompt
     if st.session_state.pending_prompt:
         st.session_state.pending_prompt = None
@@ -319,11 +282,11 @@ def main() -> None:
         ]
 
         st.session_state.messages.append({"role": "user", "content": prompt})
-        with st.chat_message("user", avatar="🧑‍⚕️"):
+        with st.chat_message("user", avatar="🙂"):
             st.markdown(prompt)
 
         with st.chat_message("assistant", avatar="🌿"):
-            with st.spinner("Validating query, checking safety, and retrieving verified medical evidence..."):
+            with st.spinner("Looking that up..."):
                 try:
                     result = send_chat_request(
                         backend_url=BACKEND_URL,
@@ -345,17 +308,17 @@ def main() -> None:
                     }
                     render_assistant_message(assistant_msg)
                     st.session_state.messages.append(assistant_msg)
-                except Exception as exc:
-                    error_msg = f"Unable to process request: {exc}"
+                except Exception:
+                    error_msg = "Sorry, something went wrong on our side. Please try again in a moment."
                     st.error(error_msg)
                     st.session_state.messages.append(
                         {"role": "assistant", "content": error_msg, "sources": []}
                     )
 
     st.markdown(
-        '<div class="disclaimer-box"><strong>Medical Disclaimer:</strong> '
-        "Answers are generated from verified educational sources (WHO, NHS, MedlinePlus, and NIH MedQuAD) "
-        "for informational purposes only. Always consult a qualified healthcare professional for diagnosis or treatment.</div>",
+        '<div class="disclaimer-box"><strong>Please note:</strong> '
+        "This is general health information from WHO, NHS, MedlinePlus and NIH, not medical advice. "
+        "Always see a doctor for diagnosis or treatment.</div>",
         unsafe_allow_html=True,
     )
 
