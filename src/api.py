@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from src.config import Settings, get_settings
 from src.dataset import process_medquad_directory, save_records_jsonl
-from src.embeddings import BAAIEmbedder, EmbeddingProvider
+from src.embeddings import BAAIEmbedder, EmbeddingProvider, create_embedder
 from src.language import prepare_retrieval_query
 from src.llm import (
     MEDICAL_DISCLAIMER,
@@ -190,7 +190,8 @@ def create_app(
             level=getattr(logging, cfg.log_level.upper(), logging.INFO),
             format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
         )
-        active_embedder = embedder or BAAIEmbedder(
+        active_embedder = embedder or create_embedder(
+            backend=cfg.embedding_backend,
             model_name=cfg.embedding_model_name,
             device=cfg.embedding_device,
             batch_size=cfg.embedding_batch_size,

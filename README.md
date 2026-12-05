@@ -86,3 +86,15 @@ docker compose up --build
 ```
 - FastAPI docs: `http://localhost:8000/docs`
 - Streamlit UI: `http://localhost:8501`
+
+## Free Deployment (Streamlit Community Cloud)
+
+`deploy/streamlit_cloud/streamlit_app.py` runs the whole app in one Streamlit process: it downloads the prebuilt ChromaDB index from a Hugging Face dataset, starts the FastAPI backend on localhost, and serves the normal UI. Embeddings run through ONNX Runtime (`EMBEDDING_BACKEND=onnx`) instead of torch, so the app uses roughly 300 MB of RAM.
+
+1. On https://share.streamlit.io, create an app from this repo, branch `main`, main file `deploy/streamlit_cloud/streamlit_app.py`. Pick Python 3.12 under Advanced settings.
+2. Add secrets:
+   ```toml
+   GEMINI_API_KEY = "..."
+   HF_TOKEN = "hf_..."   # read token, needed only while the index dataset is private
+   ```
+3. Set `CHROMA_DB_REPO` as a secret to use a different index dataset (default `SabaGull/medquad-chatbot-db`).

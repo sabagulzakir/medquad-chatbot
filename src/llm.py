@@ -270,8 +270,9 @@ class GeminiMedicalClient:
         return contents
 
     def _post_generate(self, model_name: str, payload: dict[str, object]) -> httpx.Response:
-        url = f"{self.BASE_URL}/{model_name}:generateContent?key={self.api_key}"
-        return httpx.post(url, json=payload, timeout=self.timeout)
+        # Send the key in a header, not the URL, so it never appears in request logs
+        url = f"{self.BASE_URL}/{model_name}:generateContent"
+        return httpx.post(url, json=payload, headers={"x-goog-api-key": self.api_key}, timeout=self.timeout)
 
     @staticmethod
     def _extract_text(body: dict) -> str:

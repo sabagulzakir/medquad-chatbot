@@ -1,0 +1,92 @@
+"""Streamlit Community Cloud entrypoint.
+
+Community Cloud runs a single `streamlit run` process, so this file:
+1. downloads the prebuilt ChromaDB index from a Hugging Face dataset (it is too big for GitHub),
+2. starts the FastAPI backend on localhost:8000 in a subprocess (once per container),
+3. runs the normal frontend/app.py UI against it.
+
+Required Streamlit secrets: GEMINI_API_KEY, and HF_TOKEN if the dataset is private.
+"""
+
+from __future__ import annotations
+
+import os
+import runpy
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import requests
+import streamlit as st
+
+ROOT = Path(__file__).resolve().parents[2]
+BACKEND_URL = "http://127.0.0.1:8000"
+
+os.chdir(ROOT)
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+# Torch-free embeddings keep memory inside the free tier
+os.environ.setdefault("EMBEDDING_BACKEND", "onnx")
+os.environ["BACKEND_URL"] = BACKEND_URL
+
+
+def _secret(name: str) -> str:
+    """Read a value from env first, then Streamlit secrets."""
+    value = os.environ.get(name, "")
+    if not value:
+        try:
+            value = str(st.secrets.get(name, ""))
+        except Exception:
+            value = ""
+    if value:
+        os.environ[name] = value
+    return value
+
+
+def _ensure_index() -> None:
+    db_dir = Path(os.environ.get("CHROMA_PERSIST_DIR") or ROOT / "data" / "chroma_db")
+    if (db_dir / "chroma.sqlite3").exists():
+        return
+    from huggingface_hub import snapshot_download
+
+    snapshot_download(
+        repo_id=os.environ.get("CHROMA_DB_REPO", "SabaGull/medquad-chatbot-db"),
+        repo_type="dataset",
+        local_dir=str(db_dir),
+        token=_secret("HF_TOKEN") or None,
+    )
+
+
+def _backend_up() -> bool:
+    try:
+        return requests.get(f"{BACKEND_URL}/health", timeout=2).ok
+    except requests.RequestException:
+        return False
+
+
+@st.cache_resource(show_spinner=False)
+def _start_backend() -> subprocess.Popen | None:
+    if _backend_up():  # already running (e.g. cache cleared, process kept)
+        return None
+    for name in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROVIDER", "GEMINI_MODEL"):
+        _secret(name)
+    _ensure_index()
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "src.api:app", "--host", "127.0.0.1", "--port", "8000"],
+        cwd=ROOT,
+        env=os.environ.copy(),
+    )
+    deadline = time.time() + 300
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            raise RuntimeError(f"Backend exited with code {proc.returncode}")
+        if _backend_up():
+            break
+        time.sleep(1)
+    return proc
+
+
+_start_backend()
+runpy.run_path(str(ROOT / "frontend" / "app.py"), run_name="__main__")

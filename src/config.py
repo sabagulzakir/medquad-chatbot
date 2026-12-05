@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     embedding_model_name: str = Field(default="BAAI/bge-small-en-v1.5")
     embedding_batch_size: int = Field(default=64, ge=1, le=512)
     embedding_device: str = Field(default="cpu")
+    embedding_backend: str = Field(
+        default="sentence-transformers",
+        description="sentence-transformers (torch) | onnx (lightweight, no torch)",
+    )
 
     # RAG settings
     rag_top_k: int = Field(default=5, ge=1, le=20)
